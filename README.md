@@ -16,13 +16,88 @@ Spring Boot 2.7 / Java 8 字节码，MyBatis-Plus 与 MySQL。公共图片经过
 
 ## 本地运行
 
-需要 JDK 21（源码按 Java 8 字节码编译）、Maven 3.8+、MySQL 8。先在 MySQL 执行 [`sql/create_table.sql`](sql/create_table.sql)，然后设置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`APP_STORAGE=local`，再运行：
+### 环境要求
+
+- JDK 21（源码按 Java 8 字节码编译）
+- Maven 3.8+
+- MySQL 8
+- Node.js 22.18+ 或 24.12+（仅前端需要）
+
+后端与前端是两个独立目录，需要各自启动。前端开发服务器把 `/api` 和 `/api/ws` 代理到后端 `8123`，**必须先启动后端**。
+
+### 1. 初始化数据库
+
+全新数据库先建库，再执行建表脚本：
+
+```powershell
+mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS yx_picture CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+```
+
+```powershell
+mysql -uroot -p yx_picture -e "source sql/create_table.sql"
+```
+
+已有数据库不要执行 `create_table.sql`，改用升级脚本补齐新列和表（执行前先备份 `mysqldump -uroot -p yx_picture > backup.sql`）：
+
+```powershell
+mysql -uroot -p yx_picture -e "source sql/upgrade_existing_picture.sql"
+```
+
+```powershell
+mysql -uroot -p yx_picture -e "source sql/upgrade_vip_codes.sql"
+```
+
+> PowerShell 不支持 `<` 重定向，所以用 `-e "source ..."` 的形式执行 SQL 文件。
+
+### 2. 启动后端
+
+设置数据库连接，再启动。密码不要写进配置文件，用环境变量传入：
+
+```powershell
+$env:DB_PASSWORD = '你的数据库密码'
+```
 
 ```powershell
 mvn spring-boot:run
 ```
 
-接口地址为 `http://localhost:8123/api`。上传文件写到 `./data/uploads`；媒体 URL 仍经过应用鉴权。前端开发服务器通过 Vite 将 `/api` 与 `/api/ws` 代理到该地址。首次将用户升级为站点管理员时，先正常注册，再由数据库管理员执行 `UPDATE user SET userRole='admin' WHERE userAccount='your-account';`。
+也可以先打包再运行（部署或不想每次编译时用）：
+
+```powershell
+mvn -DskipTests package
+```
+
+```powershell
+java -jar target\picture-backend-0.0.1-SNAPSHOT.jar
+```
+
+后端地址为 `http://localhost:8123/api`，接口文档为 `http://localhost:8123/api/doc.html`。上传文件写到 `./data/uploads`；媒体 URL 仍经过应用鉴权。
+
+其他可选环境变量：`DB_URL`（默认 `jdbc:mysql://localhost:3306/yx_picture?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai`）、`DB_USERNAME`（默认 `root`）、`APP_STORAGE`（默认 `local`）。
+
+### 3. 启动前端
+
+在 `picture-frontend` 目录执行：
+
+```powershell
+npm ci
+```
+
+```powershell
+npm run dev
+```
+
+浏览器打开 `http://127.0.0.1:5173`。后端未启动时页面能打开，但所有接口都会失败。
+
+### 4. 设为管理员
+
+先在页面上正常注册一个账号，再执行（把账号名换成你自己的）：
+
+```powershell
+mysql -uroot -p yx_picture -e "UPDATE user SET userRole='admin' WHERE userAccount='your-account';"
+```
+
+登录态在登录时读取，改完需要**退出后重新登录**才会出现管理员菜单。
 
 COS 模式需设置 `APP_STORAGE=cos` 以及 `COS_HOST`、`COS_SECRET_ID`、`COS_SECRET_KEY`、`COS_REGION`、`COS_BUCKET`。AI 图片编辑和扩图需要设置 `AI_IMAGE_API_URL`、`AI_IMAGE_API_KEY`、`AI_IMAGE_MODEL`；模型服务需支持 Images Edits 的 `image` 与 `mask` multipart 字段。扩图支持同步 `/api/picture/ai/outpaint`，也支持创建任务 `/api/picture/ai/outpaint/task` 和查询任务 `/api/picture/ai/outpaint/task?taskId=...`。模型服务不配置时接口明确返回不可用。外部以图搜图需要设置 `IMAGE_SEARCH_ENABLED=true` 和可被外部搜索服务访问的 `IMAGE_SEARCH_PUBLIC_BASE_URL`，接口为 `/api/picture/search/external`，仅允许已审核的公共图片，以免将私有内容发送给第三方。
 
